@@ -154,3 +154,20 @@ img.cauldron{width:62%;filter:drop-shadow(0 0 30px rgba(255,200,60,.7));pointer-
 
 .lobby .qr svg{width:150px;height:150px;background:#fff;border-radius:12px;padding:4px}
 .lobby .who{min-height:40px;font-size:14px}
+
+[hidden]{display:none!important}
+.lobby .in{display:inline-block;margin:2px 0 10px;padding:6px 14px;border-radius:99px;background:rgba(70,200,120,.18);border:1px solid rgba(110,230,150,.6);color:#b6f5c6;font-weight:700;font-size:14px}
+.lobby .in.wait{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.25);color:#ddd}
+.lobby .plist{max-height:32vh;overflow:auto;margin:0 0 8px;text-align:left}
+.lobby .pl{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;font-size:14px}
+.lobby .pl.me{background:rgba(255,215,106,.14);outline:1px solid rgba(255,215,106,.45)}
+.lobby .pl i{width:10px;height:10px;border-radius:50%;flex:none}
+.lobby .pl span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lobby .pl b{font-size:12px;font-weight:600;opacity:.7}
+.lobby .pl b.ok{color:#8ff0a8;opacity:1}
+.lobby .btn.ok{background:linear-gradient(180deg,#4fd47c,#1f9a4e);color:#04210f;border-color:#8ff0a8;box-shadow:0 0 18px rgba(80,220,130,.5)}
+.lobby .btn:disabled{opacity:.45;filter:grayscale(1)}
+.lobby details{margin-top:10px;font-size:13px}
+.lobby .qr svg{width:120px;height:120px}
+.games .g{position:relative}
+.games .g .lob{position:absolute;top:8px;left:8px;z-index:3;padding:4px 10px;border-radius:99px;background:#27b35c;color:#fff;font-size:12px;font-weight:700;box-shadow:0 0 12px rgba(60,220,120,.7)}

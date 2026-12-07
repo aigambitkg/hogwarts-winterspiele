@@ -24,13 +24,15 @@ function runeTube(p, sz, mat) {
 
 /* ---------- 8. Zauberduell ---------- */
 G.duell = async S => {
+  const viaJoin = window.HP_JOIN === 'duell'; window.HP_JOIN = null;
   const g3 = make3D(S, { pixel: true, fov: 40, hemi: 1.1, sun: 1.1 });
-  await intro(S, '<p>Beide sehen dasselbe Symbol. Wer es zuerst sauber nachzieht, trifft.</p><p><b>Bleib auf der Schablone:</b> Genau = voller Schaden, leicht daneben = weniger, zu ungenau = kein Treffer.</p><p class="muted">Schwere Symbole machen 25 Schaden, leichte 10. Wer zuerst bei 0 Lebenspunkten ist, verliert.</p>', ON ? 'Gegner suchen' : 'Übungsduell');
+  await intro(S, '<p>Beide sehen dasselbe Symbol. Wer es zuerst sauber nachzieht, trifft.</p><p><b>Bleib auf der Schablone:</b> Genau = voller Schaden, leicht daneben = weniger, zu ungenau = kein Treffer.</p><p class="muted">Schwere Symbole machen 25 Schaden, leichte 10. Wer zuerst bei 0 Lebenspunkten ist, verliert.</p>', ON ? (viaJoin ? 'Duell annehmen' : 'Gegner suchen') : 'Übungsduell');
   let match = null, opp = { n: 'Übungsgegner', h: 'gshr'.replace(me.house, '')[Math.random() * 3 | 0] }, bot = true, t0 = now() + 2500, seed = (Math.random() * 2e9) | 0;
   if (ON) {
-    const p = el('div', 'card', '<h2>Suche Gegner …</h2><p class="wt">Im Hub sehen alle, dass du wartest.</p><button class="btn ghost">Gegen Übungsgegner spielen</button>'); S.el.append(p); let skip = false; p.querySelector('button').onclick = () => { skip = true; };
+    const p = el('div', 'card lobby', '<h2>Duell-Lobby</h2><div class="in wait">Verbinde …</div><div class="plist"></div><p class="muted wt">Im Hub sehen alle, dass du wartest. Sobald jemand annimmt, startet das Duell von selbst.</p><button class="btn ghost">Gegen Übungsgegner spielen</button>');
+    const row = (x, t, ok) => `<div class="pl${x && x.id === me.id ? ' me' : ''}"><i style="background:${x ? (HOUSES[x.h] || HOUSES.g).c : '#666'}"></i><span>${x ? esc(x.n) + (x.id === me.id ? ' (du)' : '') : 'Gegner'}</span><b class="${ok ? 'ok' : ''}">${t}</b></div>`, paintD = m => { const o = m.players.find(x => x.id !== me.id), i = p.querySelector('.in'); i.className = 'in'; i.textContent = o ? '✓ Gegner gefunden – das Duell beginnt!' : '✓ Du bist in der Lobby – warte auf Gegner'; p.querySelector('.plist').innerHTML = row(m.players.find(x => x.id === me.id), '✓ dabei', true) + row(o, o ? '✓ dabei' : '… wird gesucht', !!o); }; S.el.append(p); let skip = false; p.querySelector('button').onclick = () => { skip = true; };
     const call = () => api('rpc/hp_join_match', { method: 'POST', body: JSON.stringify({ p_session: session, p_game: 'duell', p_size: 2, p_player: me.id, p_name: me.name, p_house: me.house }) });
-    while (S.alive && !skip) { try { const m = await call(); if (m && m.players && m.players.length >= 2 && m.starts_at) { match = m; break; } match = m; } catch (e) {} await sleep(1000 + Math.random() * 400); }
+    while (S.alive && !skip) { try { const m = await call(); if (m && m.players) paintD(m); if (m && m.players && m.players.length >= 2 && m.starts_at) { match = m; p.querySelector('button').hidden = true; p.querySelector('.wt').hidden = true; sfx.ok(); await sleep(1500); break; } match = m; } catch (e) {} await sleep(1000 + Math.random() * 400); }
     if (!S.alive || skip) { if (match) api('rpc/hp_leave_match', { method: 'POST', body: JSON.stringify({ p_match: match.id, p_player: me.id }) }).catch(() => {}); match = null; }
     p.remove(); if (!S.alive) return;
     if (match) { bot = false; const o = match.players.find(x => x.id !== me.id); opp = { n: o.n, h: o.h }; seed = match.seed; t0 = new Date(match.starts_at).getTime(); }

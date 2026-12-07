@@ -134,3 +134,52 @@ begin
   return json_build_object('id', m.id, 'starts_at', m.starts_at, 'anchor', m.anchor);
 end $$;
 grant execute on function hp_start_match(bigint, uuid, real) to anon;
+
+-- Stand 07.12.: Lobby mit Bereit-Status (ready, seen_at, hp_ready, Host-Start) – siehe Supabase-Migration hp_lobby_ready; die Definitionen von hp_join_match, hp_start_match und hp_board2 dort sind massgeblich.
+alter table hp_match_players add column if not exists ready boolean not null default false;
+alter table hp_match_players add column if not exists seen_at timestamptz not null default now();
+create or replace function hp_join_match(p_session text, p_game text, p_size integer, p_player uuid, p_name text, p_house text) returns json
+language plpgsql security definer set search_path = public as $$
+declare m hp_matches; n int;
+begin
+  perform pg_advisory_xact_lock(hashtext(p_session || ':' || p_game));
+  delete from hp_match_players p using hp_matches x where x.id = p.match_id and x.session = p_session and x.game = p_game and x.starts_at is null
+    and p.player_id <> p_player and p.seen_at < now() - interval '12 seconds';
+  select x.* into m from hp_matches x join hp_match_players p on p.match_id = x.id
+   where x.session = p_session and x.game = p_game and p.player_id = p_player and x.created_at > now() - interval '60 minutes' and (x.starts_at is null or x.starts_at > now() - interval '10 seconds') order by x.id desc limit 1;
+  if found then
+    update hp_match_players set seen_at = now() where match_id = m.id and player_id = p_player;
+  else
+    select x.* into m from hp_matches x where x.session = p_session and x.game = p_game and x.size = p_size and x.starts_at is null and x.created_at > now() - interval '60 minutes'
+      and exists (select 1 from hp_match_players p where p.match_id = x.id)
+      and (select count(*) from hp_match_players p where p.match_id = x.id) < x.size order by x.id limit 1;
+    if not found then insert into hp_matches(session, game, size, seed) values (p_session, p_game, p_size, (random() * 2147483646)::int) returning * into m; end if;
+    select count(*) into n from hp_match_players where match_id = m.id;
+    insert into hp_match_players(match_id, player_id, name, house, team) values (m.id, p_player, left(p_name, 24), p_house, n % 2);
+    if p_game <> 'schnatz' and n + 1 >= m.size then update hp_matches set starts_at = now() + interval '4 seconds' where id = m.id returning * into m; end if;
+  end if;
+  return json_build_object('id', m.id, 'seed', m.seed, 'size', m.size, 'starts_at', m.starts_at, 'anchor', m.anchor,
+    'host', (select player_id from hp_match_players where match_id = m.id order by joined_at, player_id limit 1),
+    'players', (select json_agg(json_build_object('id', player_id, 'n', name, 'h', house, 'team', team, 'r', ready) order by joined_at, player_id) from hp_match_players where match_id = m.id));
+end $$;
+create or replace function hp_ready(p_match bigint, p_player uuid, p_ready boolean) returns void
+language sql security definer set search_path = public as $$
+  update hp_match_players set ready = p_ready, seen_at = now() where match_id = p_match and player_id = p_player and exists (select 1 from hp_matches where id = p_match and starts_at is null) $$;
+grant execute on function hp_ready(bigint, uuid, boolean) to anon;
+create or replace function hp_start_match(p_match bigint, p_player uuid, p_az real default null) returns json
+language plpgsql security definer set search_path = public as $$
+declare m hp_matches;
+begin
+  update hp_matches set starts_at = now() + interval '8 seconds', anchor = p_az
+   where id = p_match and starts_at is null
+     and p_player = (select player_id from hp_match_players where match_id = p_match order by joined_at, player_id limit 1)
+     and not exists (select 1 from hp_match_players where match_id = p_match and player_id <> p_player and not ready) returning * into m;
+  if not found then select * into m from hp_matches where id = p_match; end if;
+  return json_build_object('id', m.id, 'starts_at', m.starts_at, 'anchor', m.anchor);
+end $$;
+create or replace function hp_board2(p_session text, p_player uuid) returns json
+language sql stable security definer set search_path = public as $$
+  select (hp_board(p_session, p_player)::jsonb || jsonb_build_object('open', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'game', x.game, 'size', x.size,
+    'n', (select count(*) from hp_match_players p where p.match_id = x.id), 'by', (select name from hp_match_players p where p.match_id = x.id order by joined_at, player_id limit 1))), '[]'::jsonb)
+    from hp_matches x where x.session = p_session and x.starts_at is null and x.created_at > now() - interval '60 minutes'
+      and exists (select 1 from hp_match_players p where p.match_id = x.id and p.player_id <> p_player and p.seen_at > now() - interval '15 seconds'))))::json $$;
