@@ -23,7 +23,7 @@ function drop(scene, m) { scene.remove(m); m.traverse(x => { if (x.geometry) x.g
 
 /* ---------- 3D-Modelle (aus Blender, mit Ersatz aus Grundformen) ---------- */
 const MODELS = {};
-function loadModels() { if (!HAS3D || !THREE.GLTFLoader) return Promise.resolve(); const L = new THREE.GLTFLoader(); return Promise.all(['hippo', 'snitch', 'cauldron'].map(n => new Promise(res => { let done = false; const fin = () => { if (!done) { done = true; res(); } }; setTimeout(fin, 20000); try { L.load(SRC('m/' + n + '.glb'), g => { MODELS[n] = g.scene; fin(); }, undefined, fin); } catch (e) { fin(); } }))); }
+function loadModels() { if (!HAS3D || !THREE.GLTFLoader) return Promise.resolve(); const L = new THREE.GLTFLoader(); return Promise.all(['hippo', 'snitch', 'cauldron', 'rider'].map(n => new Promise(res => { let done = false; const fin = () => { if (!done) { done = true; res(); } }; setTimeout(fin, 20000); try { L.load(SRC('m/' + n + '.glb'), g => { MODELS[n] = g.scene; fin(); }, undefined, fin); } catch (e) { fin(); } }))); }
 function envFor(r) {
   try { const sc = new THREE.Scene(), g = new THREE.SphereGeometry(50, 24, 16), c = [], p = g.attributes.position, top = new THREE.Color(0xbfd4ff), mid = new THREE.Color(0x6a5846), bot = new THREE.Color(0x15121a), t = new THREE.Color();
     for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 50; if (y > 0) t.copy(mid).lerp(top, y); else t.copy(mid).lerp(bot, -y); c.push(t.r, t.g, t.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));

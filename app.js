@@ -166,7 +166,7 @@ async function refresh() {
   try { await pull(); } catch (e) {}
   if ($('#stage').hidden) paintHub();
 }
-function startHub() { renderHub(); clearInterval(hubTimer); hubTimer = setInterval(() => { if ($('#stage').hidden && !document.hidden) setTimeout(refresh, Math.random() * 3000); }, ON ? 9000 : 15000); }
+function startHub() { if (!startHub.once) { startHub.once = true; try { const u = new URL(location.href); if (u.searchParams.get('go') === 'schnatz') { u.searchParams.delete('go'); history.replaceState(null, '', u); setTimeout(() => { if ($('#stage').hidden) play('schnatz'); }, 700); } } catch (e) {} } renderHub(); clearInterval(hubTimer); hubTimer = setInterval(() => { if ($('#stage').hidden && !document.hidden) setTimeout(refresh, Math.random() * 3000); }, ON ? 9000 : 15000); }
 function renderHub() {
   const h = HOUSES[me.house]; scrollTo(0, 0);
   $('#app').innerHTML = `<div class="hero" style="background-image:url(${SRC('bg_hub.jpg')})"><div class="topbar"><span class="me" style="--hc:${h.c}">${bdg(me.house)} ${esc(me.name)}</span><span class="sp"></span><button class="chip" id="qr">${esc(session)} <i>QR</i></button><button class="chip ic" id="snd"></button><button class="chip ic" id="chg">✎</button></div><h1>Hogwarts<br><em>Winterspiele</em></h1><p>Sechs Prüfungen. Vier Häuser. Ein Pokal.</p></div>
@@ -188,8 +188,8 @@ function paintHub() {
   const race = $('#race'); if (!race) return;
   const st = standings(), order = Object.keys(HOUSES).sort((a, b) => st.house[b] - st.house[a]), mx = Math.max(1, ...Object.values(st.house));
   race.querySelectorAll('.rr').forEach(r => { const k = r.dataset.k; r.style.order = order.indexOf(k); r.querySelector('.rf').style.width = Math.max(6, st.house[k] / mx * 100) + '%'; r.querySelector('b').textContent = st.house[k]; });
-  const open = ((ON && board && board.open) || []).filter(o => o.game === 'duell');
-  $('#banner').innerHTML = (activeRound ? `<div class="banner"><span>Der Schnatz ist los!</span><button class="btn small" data-go="schnatz">Mitjagen</button></div>` : '') + open.map(o => `<div class="banner alt"><span>${esc(o.by || 'Jemand')} sucht einen Duellgegner</span><button class="btn small" data-go="duell">Annehmen</button></div>`).join('');
+  const open = ((ON && board && board.open) || []).filter(o => o.game === 'duell' || o.game === 'schnatz');
+  $('#banner').innerHTML = (activeRound ? `<div class="banner"><span>Der Schnatz ist los!</span><button class="btn small" data-go="schnatz">Mitjagen</button></div>` : '') + open.map(o => o.game === 'schnatz' ? `<div class="banner"><span>${esc(o.by || 'Jemand')} lädt zur Schnatz-Jagd ein (${o.n}/20)</span><button class="btn small" data-go="schnatz">Beitreten</button></div>` : `<div class="banner alt"><span>${esc(o.by || 'Jemand')} sucht einen Duellgegner</span><button class="btn small" data-go="duell">Annehmen</button></div>`).join('');
   $('#banner').querySelectorAll('[data-go]').forEach(b => b.onclick = () => play(b.dataset.go));
   document.querySelectorAll('#games .g').forEach(b => { const x = (st.perGame[b.dataset.play] || []).find(x => x.p.id === me.id), e = b.querySelector('.best'); e.hidden = !x; if (x) e.textContent = '★ ' + x.v; });
   $('#tabs').innerHTML = [['haus', 'Häuser'], ['alle', 'Gesamt'], ...GAMES.map(g => [g.id, g.t.replace(/^(Der|Die|Snapes|Goldene) /, '')])].map(([k, t]) => `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('');
@@ -527,7 +527,7 @@ function snitchAt(segs, T) {
 }
 G.schnatz = async S => {
   S.bg.style.filter = 'blur(6px) brightness(.4)';
-  await intro(S, '<p><b>Wichtig:</b> Zielt alle auf denselben Punkt im Raum (z. B. den Weihnachtsbaum) und tippt dann auf Start.</p><p>Der Schnatz fliegt 5 Sekunden und bleibt 1,5 bis 3 Sekunden stehen. Bring ihn ins Fadenkreuz und halte 2 Sekunden gedrückt.</p><p class="muted">Wer ihn zuerst fängt, holt 150 Punkte für sein Haus.</p>', 'Besen besteigen');
+  await intro(S, '<p><b>Wichtig:</b> Zielt alle auf denselben Punkt im Raum (z. B. den Weihnachtsbaum) und tippt dann auf Start.</p><p>Der Schnatz fliegt 5 Sekunden und bleibt 1,5 bis 3 Sekunden stehen. Bring ihn ins Fadenkreuz und halte 2 Sekunden gedrückt.</p><p class="muted">Allein oder in einer Lobby mit bis zu 20 Leuten. Wer ihn zuerst fängt, holt 150 Punkte für sein Haus.</p>', 'Besen besteigen');
   if (typeof init3D === 'function') await init3D();
   // Sensoren und Kamera (iOS verlangt die Freigabe direkt nach einem Tipp)
   let sensor = false, raw = null, az0 = null; const view = { a: 0, e: 10 };
@@ -541,7 +541,23 @@ G.schnatz = async S => {
   addEventListener('deviceorientation', onOri); S.cleanup.push(() => removeEventListener('deviceorientation', onOri));
   try { const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); const v = el('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.srcObject = stream; S.el.insertBefore(v, S.cv); S.bg.style.display = 'none'; S.cleanup.push(() => stream.getTracks().forEach(t => t.stop())); } catch (e) {}
   if (!S.alive) return;
-  let round; try { round = await DB.startRound(); } catch (e) { round = { id: 0, seed: (Math.random() * 2e9) | 0, starts: now() + 4000, local: true }; }
+  let round = null, crew = []; const soloRound = () => ({ id: 0, seed: (Math.random() * 2e9) | 0, starts: now() + 6000, local: true });
+  if (!ON) round = soloRound(); else {
+    const mode = await new Promise(res => { const p = el('div', 'card', '<h2>Wie jagst du?</h2><p>Allein übst du für dich. In der Lobby jagen bis zu 20 Leute denselben Schnatz.</p><div class="row" style="justify-content:center"><button class="btn" data-m="g">Lobby</button><button class="btn ghost" data-m="s">Allein</button></div>'); S.el.append(p); p.querySelectorAll('button').forEach(b => b.onclick = () => { p.remove(); res(b.dataset.m); }); S.cleanup.push(() => res(null)); });
+    if (!S.alive || !mode) return;
+    if (mode === 's') round = soloRound(); else {
+      const body = JSON.stringify({ p_session: session, p_game: 'schnatz', p_size: 20, p_player: me.id, p_name: me.name, p_house: me.house }), u = new URL(location.href); u.searchParams.set('s', session); u.searchParams.set('go', 'schnatz');
+      let m = null, quit = false, svg = ''; try { const q = qrcode(0, 'M'); q.addData(u.toString()); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2 }); } catch (e) {}
+      const p = el('div', 'card lobby', `<h2>Schnatz-Lobby</h2><div class="qr">${svg}</div><p class="muted">Zum Einladen scannen lassen. Wer schon im Hub ist, tippt dort auf „Beitreten“.</p><p class="who">Verbinde …</p><div class="row" style="justify-content:center"><button class="btn" data-a="go">Start für alle</button><button class="btn ghost" data-a="x">Verlassen</button></div>`); S.el.append(p);
+      p.querySelector('[data-a=go]').onclick = () => { if (m) api('rpc/hp_start_match', { method: 'POST', body: JSON.stringify({ p_match: m.id, p_player: me.id }) }).catch(() => {}); };
+      p.querySelector('[data-a=x]').onclick = () => { quit = true; };
+      while (S.alive && !quit) { try { m = await api('rpc/hp_join_match', { method: 'POST', body }); p.querySelector('.who').innerHTML = `<b>${m.players.length} von 20</b> · ` + m.players.map(x => esc(x.n)).join(', '); if (m.starts_at) break; } catch (e) {} await sleep(1200 + Math.random() * 400); }
+      if (!S.alive || quit) { if (m) api('rpc/hp_leave_match', { method: 'POST', body: JSON.stringify({ p_match: m.id, p_player: me.id }) }).catch(() => {}); if (S.alive) { S.close(); renderHub(); } return; }
+      p.remove(); crew = m.players; round = { id: m.id, seed: m.seed, starts: new Date(m.starts_at).getTime(), match: true };
+    }
+  }
+  const claimSn = async () => { try { await api('hp_duel_hits', { method: 'POST', body: JSON.stringify({ match_id: round.id, round: 0, player_id: me.id, dmg: 0 }), headers: { Prefer: 'return=minimal' } }); return true; } catch (e) { if (e.status === 409) return false; throw e; } };
+  const whoSn = async () => { const r = await api('hp_duel_hits?match_id=eq.' + round.id + '&round=eq.0&select=player_id'); if (!r.length) return null; const pl = crew.find(x => x.id === r[0].player_id) || {}; return { player_id: r[0].player_id, name: pl.n || 'Jemand', house: pl.h || 'g' }; };
   const segs = snitchPath(round.seed), MAX = 120, g3 = HAS3D ? make3D(S, { pixel: true, fov: 40, hemi: 1.15, sun: 1.5, env: true }) : null, sn3 = g3 ? buildSnitch() : null; if (sn3) { g3.sun.position.set(-200, 500, 700); sn3.visible = false; g3.scene.add(sn3); } let holding = false, charge = 0, ended = false, last = null, claiming = false, wing = 0, pollT = 0;
   S.cv.addEventListener('pointerdown', ev => { holding = true; last = ptr(S, ev); });
   S.cv.addEventListener('pointermove', ev => { if (!holding || sensor) return; const p = ptr(S, ev), k = 60 / S.H; view.a -= (p.x - last.x) * k; view.e = clamp(view.e + (p.y - last.y) * k, -40, 70); last = p; });
@@ -553,7 +569,7 @@ G.schnatz = async S => {
   };
   const tryClaim = async () => {
     claiming = true;
-    try { if (round.local || await DB.claim(round.id)) { await DB.submit('schnatz', 150); endRound('Gefangen!', `${HOUSES[me.house].n} erhält 150 Punkte.`, 150); } else { const c = await DB.catchOf(round.id); endRound('Zu spät!', c ? `Gefangen von ${c.name} (${HOUSES[c.house].n}).` : 'Jemand war schneller.'); } }
+    try { if (round.local || await claimSn()) { await DB.submit('schnatz', 150); endRound('Gefangen!', `${HOUSES[me.house].n} erhält 150 Punkte.`, 150); } else { const c = await whoSn(); endRound('Zu spät!', c ? `Gefangen von ${c.name} (${HOUSES[c.house].n}).` : 'Jemand war schneller.'); } }
     catch (e) { claiming = false; charge = 0; }
   };
   S.loop(dt => {
@@ -561,7 +577,8 @@ G.schnatz = async S => {
     if (sensor && raw) { view.a += wrap(wrap(raw.a - az0) - view.a) * .35; view.e += (raw.e - view.e) * .35; }
     c.clearRect(0, 0, W, H); c.textAlign = 'center'; c.textBaseline = 'middle';
     if (!S.el.querySelector('video')) { c.fillStyle = 'rgba(255,255,255,.5)'; const r = rngFrom(7); for (let i = 0; i < 90; i++) { const a = r() * 360 - 180, e = r() * 90 - 25, x = W / 2 + wrap(a - view.a) * ppd, y = H / 2 - (e - view.e) * ppd; if (x > 0 && x < W) c.fillRect(x, y, 2, 2); } }
-    if (T < 0) { c.fillStyle = '#fff'; c.font = '700 64px Cinzel,Georgia,serif'; c.fillText(Math.ceil(-T), W / 2, H / 2); c.font = '18px Georgia,serif'; c.fillText('Der Schnatz startet am Treffpunkt', W / 2, H / 2 + 60); S.hud('Schnatz-Jagd', '', ''); return; }
+    if (T < 0) { c.fillStyle = '#fff'; c.font = '700 64px Cinzel,Georgia,serif'; c.fillText(Math.ceil(-T), W / 2, H / 2); c.font = '18px Georgia,serif'; c.fillText('Zielt jetzt alle auf den Treffpunkt!', W / 2, H / 2 + 60); S.hud('Schnatz-Jagd', round.match ? crew.length + ' Jäger' : 'Allein', ''); return; }
+    if (!S.calib) { S.calib = true; if (raw) az0 = raw.a; view.a = 0; view.e = 10; }
     const sn = snitchAt(segs, T), dx = wrap(sn.a - view.a), dy = sn.e - view.e, x = W / 2 + dx * ppd, y = H / 2 - dy * ppd, ang = Math.hypot(dx, dy), onScreen = x > -30 && x < W + 30 && y > -30 && y < H + 30;
     const locked = sn.paused && ang < 5.5; if (sn3) sn3.visible = onScreen;
     if (holding && locked && !claiming) { charge += dt; if (charge >= 2) tryClaim(); }
@@ -579,7 +596,7 @@ G.schnatz = async S => {
     c.fillText(locked ? (holding ? 'Halten!' : 'Jetzt gedrückt halten!') : (sn.paused && onScreen ? 'Ins Fadenkreuz!' : (sensor ? '' : 'Ziehen zum Umsehen')), W / 2, H * .82); c.shadowBlur = 0;
     if (g3) g3.render();
     S.hud('Schnatz-Jagd', sn.paused ? 'steht!' : 'fliegt', fmt(MAX - T));
-    pollT += dt; if (ON && !round.local && pollT > 1.4 && !claiming) { pollT = -Math.random() * .6; DB.catchOf(round.id).then(k => { if (k && !ended && !claiming) endRound(k.player_id === me.id ? 'Gefangen!' : 'Gefangen!', `${k.name} (${HOUSES[k.house].n}) hat den Schnatz.`); }).catch(() => {}); }
+    pollT += dt; if (ON && !round.local && pollT > 1.4 && !claiming) { pollT = -Math.random() * .6; whoSn().then(k => { if (k && !ended && !claiming) endRound(k.player_id === me.id ? 'Gefangen!' : 'Gefangen!', `${k.name} (${HOUSES[k.house].n}) hat den Schnatz.`); }).catch(() => {}); }
     if (T > MAX && !claiming) endRound('Entwischt', 'Der Schnatz ist im Schneetreiben verschwunden.');
   });
 };

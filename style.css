@@ -151,3 +151,6 @@ img.cauldron{width:62%;filter:drop-shadow(0 0 30px rgba(255,200,60,.7));pointer-
 .banner+.banner{margin-top:10px}
 #stage .card .pick button{justify-content:center}
 #stage .card .l{font:600 12px system-ui;letter-spacing:.14em;text-transform:uppercase;color:#a9aec4}
+
+.lobby .qr svg{width:150px;height:150px;background:#fff;border-radius:12px;padding:4px}
+.lobby .who{min-height:40px;font-size:14px}
