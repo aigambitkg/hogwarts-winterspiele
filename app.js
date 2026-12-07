@@ -514,30 +514,38 @@ G.see = async S => {
 /* ---------- 6. Goldene Schnatz-Jagd ---------- */
 const wrap = d => ((d + 540) % 360) - 180;
 function snitchPath(seed) {
+  // Flug unterschiedlich lang, Sprints quer durch den Raum, Finten (zu kurze Stopps) und ein Schnatz, der beim Schweben weiterdriftet
   const r = rngFrom(seed), segs = []; let t = 0, a = 0, e = 12;
-  for (let i = 0; i < 40; i++) { const na = a + (r() < .5 ? -1 : 1) * (40 + r() * 50), ne = -5 + r() * 40, pause = 1.5 + r() * 1.5, ph = r() * 6.28; segs.push({ t, a0: a, e0: e, a1: na, e1: ne, pause, ph }); t += 5 + pause; a = na; e = ne; }
+  for (let i = 0; i < 70; i++) {
+    const dash = i > 0 && r() < .22, feint = i > 0 && r() < .3, d = dash ? 1.1 + r() * .5 : 2.2 + r() * 2.4, na = a + (r() < .5 ? -1 : 1) * (dash ? 110 + r() * 70 : 30 + r() * 75), ne = -10 + r() * 55;
+    const pause = i === 0 ? 2.6 : feint ? .5 + r() * .5 : 2 + r() * .7, amp = 2.5 + r() * 3.5, w1 = 1.6 + r() * 1.6, w2 = 1.3 + r() * 1.5, f1 = 6 + r() * 9, f2 = 5 + r() * 8, wob = 6 + r() * 12, ph = r() * 6.28;
+    segs.push({ t, d, a0: a, e0: e, a1: na, e1: ne, pause, amp, w1, w2, f1, f2, wob, ph }); t += d + pause; a = na + amp * Math.sin(pause * w1); e = ne + amp * .6 * (1 - Math.cos(pause * w2));
+  }
   return segs;
 }
 function snitchAt(segs, T) {
   let s = segs[0]; for (const x of segs) { if (x.t <= T) s = x; else break; }
-  const u = (T - s.t) / 5;
-  if (u >= 1) return { a: s.a1, e: s.e1, paused: T - s.t - 5 < s.pause, left: s.pause - (T - s.t - 5) };
+  const u = (T - s.t) / s.d;
+  if (u >= 1) { const h = Math.min(T - s.t - s.d, s.pause); return { a: s.a1 + s.amp * Math.sin(h * s.w1), e: s.e1 + s.amp * .6 * (1 - Math.cos(h * s.w2)), paused: true, left: s.pause - h }; }
   const k = u * u * (3 - 2 * u), w = Math.sin(u * 3.1416);
-  return { a: s.a0 + (s.a1 - s.a0) * k + Math.sin(u * 9 + s.ph) * 9 * w, e: s.e0 + (s.e1 - s.e0) * k + Math.cos(u * 7 + s.ph) * 7 * w, paused: false };
+  return { a: s.a0 + (s.a1 - s.a0) * k + Math.sin(u * s.f1 + s.ph) * s.wob * w, e: s.e0 + (s.e1 - s.e0) * k + Math.cos(u * s.f2 + s.ph) * s.wob * .7 * w, paused: false };
 }
+
 G.schnatz = async S => {
   S.bg.style.filter = 'blur(6px) brightness(.4)';
-  await intro(S, '<p><b>Wichtig:</b> Zielt alle auf denselben Punkt im Raum (z. B. den Weihnachtsbaum) und tippt dann auf Start.</p><p>Der Schnatz fliegt 5 Sekunden und bleibt 1,5 bis 3 Sekunden stehen. Bring ihn ins Fadenkreuz und halte 2 Sekunden gedrückt.</p><p class="muted">Allein oder in einer Lobby mit bis zu 20 Leuten. Wer ihn zuerst fängt, holt 150 Punkte für sein Haus.</p>', 'Besen besteigen');
+  await intro(S, '<p><b>Wichtig:</b> Halte das Handy aufrecht vor dich. In der Lobby gibt der Starter die Richtung vor, dein Handy zeigt dir per Pfeil, wohin du dich drehen musst.</p><p>Der Schnatz fliegt unberechenbar, sprintet quer durch den Raum und täuscht Stopps an. Schwebt er wirklich, bring ihn ins Fadenkreuz und halte 1,6 Sekunden gedrückt – er driftet dabei weiter.</p><p class="muted">Allein oder in einer Lobby mit bis zu 20 Leuten. Wer ihn zuerst fängt, holt 150 Punkte für sein Haus.</p>', 'Besen besteigen');
   if (typeof init3D === 'function') await init3D();
   // Sensoren und Kamera (iOS verlangt die Freigabe direkt nach einem Tipp)
-  let sensor = false, raw = null, az0 = null; const view = { a: 0, e: 10 };
+  let sensor = false, raw = null, az0 = null, absEv = false, off = null; const view = { a: 0, e: 10 };
   try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
   const onOri = ev => {
-    if (ev.alpha == null || ev.beta == null) return; const A = ev.alpha * Math.PI / 180, B = ev.beta * Math.PI / 180, Gm = (ev.gamma || 0) * Math.PI / 180;
+    if (ev.alpha == null || ev.beta == null) return; const isAbs = ev.type === 'deviceorientationabsolute'; if (!isAbs && absEv) return; const A = ev.alpha * Math.PI / 180, B = ev.beta * Math.PI / 180, Gm = (ev.gamma || 0) * Math.PI / 180;
     const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B), cG = Math.cos(Gm), sG = Math.sin(Gm);
     const x = -(cG * sA * sB + cA * sG), y = -(sA * sG - cA * cG * sB), z = -cB * cG;
     raw = { a: Math.atan2(x, y) * 180 / Math.PI, e: Math.asin(clamp(z, -1, 1)) * 180 / Math.PI }; if (az0 == null) az0 = raw.a; sensor = true;
+    if (isAbs) { absEv = true; off = 0; } else if (typeof ev.webkitCompassHeading === 'number' && ev.webkitCompassHeading >= 0 && raw.e > -35 && raw.e < 55) { const d = wrap(ev.webkitCompassHeading - raw.a); off = off == null ? d : off + wrap(d - off) * .06; }
   };
+  addEventListener('deviceorientationabsolute', onOri); S.cleanup.push(() => removeEventListener('deviceorientationabsolute', onOri));
   addEventListener('deviceorientation', onOri); S.cleanup.push(() => removeEventListener('deviceorientation', onOri));
   try { const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); const v = el('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.srcObject = stream; S.el.insertBefore(v, S.cv); S.bg.style.display = 'none'; S.cleanup.push(() => stream.getTracks().forEach(t => t.stop())); } catch (e) {}
   if (!S.alive) return;
@@ -548,12 +556,12 @@ G.schnatz = async S => {
     if (mode === 's') round = soloRound(); else {
       const body = JSON.stringify({ p_session: session, p_game: 'schnatz', p_size: 20, p_player: me.id, p_name: me.name, p_house: me.house }), u = new URL(location.href); u.searchParams.set('s', session); u.searchParams.set('go', 'schnatz');
       let m = null, quit = false, svg = ''; try { const q = qrcode(0, 'M'); q.addData(u.toString()); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2 }); } catch (e) {}
-      const p = el('div', 'card lobby', `<h2>Schnatz-Lobby</h2><div class="qr">${svg}</div><p class="muted">Zum Einladen scannen lassen. Wer schon im Hub ist, tippt dort auf „Beitreten“.</p><p class="who">Verbinde …</p><div class="row" style="justify-content:center"><button class="btn" data-a="go">Start für alle</button><button class="btn ghost" data-a="x">Verlassen</button></div>`); S.el.append(p);
-      p.querySelector('[data-a=go]').onclick = () => { if (m) api('rpc/hp_start_match', { method: 'POST', body: JSON.stringify({ p_match: m.id, p_player: me.id }) }).catch(() => {}); };
+      const p = el('div', 'card lobby', `<h2>Schnatz-Lobby</h2><div class="qr">${svg}</div><p class="muted">Zum Einladen scannen lassen. Wer schon im Hub ist, tippt dort auf „Beitreten“.</p><p class="who">Verbinde …</p><p class="muted cmp"></p><div class="row" style="justify-content:center"><button class="btn" data-a="go">Hier startet der Schnatz</button><button class="btn ghost" data-a="x">Verlassen</button></div>`); S.el.append(p);
+      p.querySelector('[data-a=go]').onclick = () => { if (m) api('rpc/hp_start_match', { method: 'POST', body: JSON.stringify({ p_match: m.id, p_player: me.id, p_az: off == null || !raw ? null : Math.round(wrap(raw.a + off) * 10) / 10 }) }).catch(() => {}); };
       p.querySelector('[data-a=x]').onclick = () => { quit = true; };
-      while (S.alive && !quit) { try { m = await api('rpc/hp_join_match', { method: 'POST', body }); p.querySelector('.who').innerHTML = `<b>${m.players.length} von 20</b> · ` + m.players.map(x => esc(x.n)).join(', '); if (m.starts_at) break; } catch (e) {} await sleep(1200 + Math.random() * 400); }
+      while (S.alive && !quit) { try { m = await api('rpc/hp_join_match', { method: 'POST', body }); p.querySelector('.who').innerHTML = `<b>${m.players.length} von 20</b> · ` + m.players.map(x => esc(x.n)).join(', '); p.querySelector('.cmp').textContent = off != null ? 'Kompass aktiv. Wer startet, zielt dorthin, wo der Schnatz losfliegen soll – alle anderen werden darauf ausgerichtet.' : 'Kein Kompass gefunden: Nach dem Start zielen alle auf denselben Treffpunkt.'; if (m.starts_at) break; } catch (e) {} await sleep(1200 + Math.random() * 400); }
       if (!S.alive || quit) { if (m) api('rpc/hp_leave_match', { method: 'POST', body: JSON.stringify({ p_match: m.id, p_player: me.id }) }).catch(() => {}); if (S.alive) { S.close(); renderHub(); } return; }
-      p.remove(); crew = m.players; round = { id: m.id, seed: m.seed, starts: new Date(m.starts_at).getTime(), match: true };
+      p.remove(); crew = m.players; round = { id: m.id, seed: m.seed, starts: new Date(m.starts_at).getTime(), match: true, anchor: null }; try { const an = await api('hp_matches?id=eq.' + m.id + '&select=anchor'); if (an[0] && an[0].anchor != null) round.anchor = +an[0].anchor; } catch (e) {}
     }
   }
   const claimSn = async () => { try { await api('hp_duel_hits', { method: 'POST', body: JSON.stringify({ match_id: round.id, round: 0, player_id: me.id, dmg: 0 }), headers: { Prefer: 'return=minimal' } }); return true; } catch (e) { if (e.status === 409) return false; throw e; } };
@@ -574,14 +582,15 @@ G.schnatz = async S => {
   };
   S.loop(dt => {
     const { c, W, H } = S, T = (now() - round.starts) / 1000, ppd = H / 60; wing += dt;
+    const useN = round.anchor != null && off != null; if (useN) az0 = round.anchor - off;
     if (sensor && raw) { view.a += wrap(wrap(raw.a - az0) - view.a) * .35; view.e += (raw.e - view.e) * .35; }
     c.clearRect(0, 0, W, H); c.textAlign = 'center'; c.textBaseline = 'middle';
     if (!S.el.querySelector('video')) { c.fillStyle = 'rgba(255,255,255,.5)'; const r = rngFrom(7); for (let i = 0; i < 90; i++) { const a = r() * 360 - 180, e = r() * 90 - 25, x = W / 2 + wrap(a - view.a) * ppd, y = H / 2 - (e - view.e) * ppd; if (x > 0 && x < W) c.fillRect(x, y, 2, 2); } }
-    if (T < 0) { c.fillStyle = '#fff'; c.font = '700 64px Cinzel,Georgia,serif'; c.fillText(Math.ceil(-T), W / 2, H / 2); c.font = '18px Georgia,serif'; c.fillText('Zielt jetzt alle auf den Treffpunkt!', W / 2, H / 2 + 60); S.hud('Schnatz-Jagd', round.match ? crew.length + ' Jäger' : 'Allein', ''); return; }
-    if (!S.calib) { S.calib = true; if (raw) az0 = raw.a; view.a = 0; view.e = 10; }
+    if (T < 0) { c.fillStyle = '#fff'; c.font = '700 64px Cinzel,Georgia,serif'; c.fillText(Math.ceil(-T), W / 2, H / 2); c.font = '18px Georgia,serif'; if (useN) { const ok = Math.abs(view.a) < 8, sx = W / 2 - view.a * ppd, sy = H / 2 - (12 - view.e) * ppd; if (sx > 0 && sx < W) { c.strokeStyle = '#ffd76a'; c.lineWidth = 3; c.beginPath(); c.arc(sx, sy, 26 + Math.sin(wing * 5) * 4, 0, 7); c.stroke(); c.fillStyle = '#ffd76a'; c.font = '14px Georgia,serif'; c.fillText('Startpunkt', sx, sy + 46); } c.font = '700 22px Georgia,serif'; c.fillStyle = ok ? '#9be7a8' : '#ffd76a'; c.fillText(ok ? '✓ Richtig ausgerichtet' : view.a > 0 ? '◀  Nach links drehen' : 'Nach rechts drehen  ▶', W / 2, H / 2 + 64); } else c.fillText(round.match ? 'Zielt jetzt alle auf den Treffpunkt!' : 'Gleich geht es los', W / 2, H / 2 + 60); S.hud('Schnatz-Jagd', round.match ? crew.length + ' Jäger' : 'Allein', ''); return; }
+    if (!S.calib) { S.calib = true; if (!useN) { if (raw) az0 = raw.a; view.a = 0; view.e = 10; } }
     const sn = snitchAt(segs, T), dx = wrap(sn.a - view.a), dy = sn.e - view.e, x = W / 2 + dx * ppd, y = H / 2 - dy * ppd, ang = Math.hypot(dx, dy), onScreen = x > -30 && x < W + 30 && y > -30 && y < H + 30;
-    const locked = sn.paused && ang < 5.5; if (sn3) sn3.visible = onScreen;
-    if (holding && locked && !claiming) { charge += dt; if (charge >= 2) tryClaim(); }
+    const locked = sn.paused && ang < 4.6; if (sn3) sn3.visible = onScreen;
+    if (holding && locked && !claiming) { charge += dt; if (charge >= 1.6) tryClaim(); }
     else if (!claiming) { if (charge > .35) { S.toast('Knapp daneben!', '#ffb0a0'); sfx.buzz(60); sfx.bad(); } charge = 0; }
     if (onScreen) {
       const fl = sn.paused ? .92 + Math.sin(wing * 7) * .06 : .72 + Math.abs(Math.sin(wing * 34)) * .3, gl = c.createRadialGradient(x, y, 2, x, y, 60);
@@ -589,7 +598,7 @@ G.schnatz = async S => {
       FX.burst(x, y, { n: sn.paused ? 1 : 2, color: '#ffd76a', speed: 30, life: .7, size: 7, grav: 50, jitter: 8 });
       if (charge > 0) { const a = Math.random() * 6.28; FX.burst(x + Math.cos(a) * 120, y + Math.sin(a) * 120, { n: 2, color: '#fff3c9', speed: 10, life: .6, size: 8, tx: x, ty: y, pull: 14, drag: 2 }); }
       if (sn3) { g3.set(sn3, x, y, 0); sn3.userData.flap(wing, sn.paused); } else spr(c, 'snitch1', x, y, 92, { ax: .52, ay: .82, sy: fl, rot: sn.paused ? Math.sin(wing * 3) * .05 : Math.sin(wing * 11) * .18 });
-      if (charge > 0) { c.strokeStyle = '#ffd04a'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, 44, -Math.PI / 2, -Math.PI / 2 + 6.283 * clamp(charge / 2, 0, 1)); c.stroke(); }
+      if (charge > 0) { c.strokeStyle = '#ffd04a'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, 44, -Math.PI / 2, -Math.PI / 2 + 6.283 * clamp(charge / 1.6, 0, 1)); c.stroke(); }
     } else { const a = Math.atan2(-dy, dx), ex = W / 2 + Math.cos(a) * Math.min(W, H) * .4, ey = H / 2 + Math.sin(a) * Math.min(W, H) * .4; c.save(); c.translate(ex, ey); c.rotate(a); c.fillStyle = '#ffd04a'; c.beginPath(); c.moveTo(18, 0); c.lineTo(-10, -12); c.lineTo(-10, 12); c.closePath(); c.fill(); c.restore(); }
     c.strokeStyle = locked ? '#ffd04a' : 'rgba(255,255,255,.85)'; c.lineWidth = 2; c.beginPath(); c.arc(W / 2, H / 2, 26, 0, 7); c.moveTo(W / 2 - 38, H / 2); c.lineTo(W / 2 - 12, H / 2); c.moveTo(W / 2 + 12, H / 2); c.lineTo(W / 2 + 38, H / 2); c.moveTo(W / 2, H / 2 - 38); c.lineTo(W / 2, H / 2 - 12); c.moveTo(W / 2, H / 2 + 12); c.lineTo(W / 2, H / 2 + 38); c.stroke();
     c.fillStyle = '#fff'; c.font = '700 20px Cinzel,Georgia,serif'; c.shadowColor = '#000'; c.shadowBlur = 8;

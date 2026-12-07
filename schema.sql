@@ -121,14 +121,16 @@ create or replace function hp_board2(p_session text, p_player uuid) returns json
       and exists (select 1 from hp_match_players p where p.match_id = x.id and p.player_id <> p_player))))::json $$;
 grant execute on function hp_join_match(text, text, int, uuid, text, text) to anon; grant execute on function hp_leave_match(bigint, uuid) to anon; grant execute on function hp_board2(text, uuid) to anon;
 
--- Lobby vorzeitig starten (Schnatz-Jagd): jeder Mitspieler der Lobby darf den Start ausloesen
-create or replace function hp_start_match(p_match bigint, p_player uuid) returns json
+-- Lobby starten (Schnatz-Jagd): wer startet, gibt mit p_az seine Kompassrichtung als Anker fuer alle vor
+alter table hp_matches add column if not exists anchor real;
+drop function if exists hp_start_match(bigint, uuid);
+create or replace function hp_start_match(p_match bigint, p_player uuid, p_az real default null) returns json
 language plpgsql security definer set search_path = public as $$
 declare m hp_matches;
 begin
-  update hp_matches set starts_at = now() + interval '8 seconds'
+  update hp_matches set starts_at = now() + interval '8 seconds', anchor = p_az
    where id = p_match and starts_at is null and exists (select 1 from hp_match_players where match_id = p_match and player_id = p_player) returning * into m;
   if not found then select * into m from hp_matches where id = p_match; end if;
-  return json_build_object('id', m.id, 'starts_at', m.starts_at);
+  return json_build_object('id', m.id, 'starts_at', m.starts_at, 'anchor', m.anchor);
 end $$;
-grant execute on function hp_start_match(bigint, uuid) to anon;
+grant execute on function hp_start_match(bigint, uuid, real) to anon;
