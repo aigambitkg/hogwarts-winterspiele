@@ -166,7 +166,7 @@ async function refresh() {
   try { await pull(); } catch (e) {}
   if ($('#stage').hidden) paintHub();
 }
-function startHub() { renderHub(); clearInterval(hubTimer); hubTimer = setInterval(() => { if ($('#stage').hidden && !document.hidden) setTimeout(refresh, Math.random() * 2000); }, ON ? 6000 : 15000); }
+function startHub() { renderHub(); clearInterval(hubTimer); hubTimer = setInterval(() => { if ($('#stage').hidden && !document.hidden) setTimeout(refresh, Math.random() * 3000); }, ON ? 9000 : 15000); }
 function renderHub() {
   const h = HOUSES[me.house]; scrollTo(0, 0);
   $('#app').innerHTML = `<div class="hero" style="background-image:url(${SRC('bg_hub.jpg')})"><div class="topbar"><span class="me" style="--hc:${h.c}">${bdg(me.house)} ${esc(me.name)}</span><span class="sp"></span><button class="chip" id="qr">${esc(session)} <i>QR</i></button><button class="chip ic" id="snd"></button><button class="chip ic" id="chg">✎</button></div><h1>Hogwarts<br><em>Winterspiele</em></h1><p>Sechs Prüfungen. Vier Häuser. Ein Pokal.</p></div>
