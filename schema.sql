@@ -183,3 +183,21 @@ language sql stable security definer set search_path = public as $$
     'n', (select count(*) from hp_match_players p where p.match_id = x.id), 'by', (select name from hp_match_players p where p.match_id = x.id order by joined_at, player_id limit 1))), '[]'::jsonb)
     from hp_matches x where x.session = p_session and x.starts_at is null and x.created_at > now() - interval '60 minutes'
       and exists (select 1 from hp_match_players p where p.match_id = x.id and p.player_id <> p_player and p.seen_at > now() - interval '15 seconds'))))::json $$;
+
+-- Sprechender Hut: Hauszuteilung je Session, ausgeglichen (kein Haus mehr als 2 vor dem kleinsten)
+create table if not exists hp_sorted (session text not null, player_id uuid not null, house text not null check (house in ('g','s','h','r')), created_at timestamptz not null default now(), primary key (session, player_id));
+alter table hp_sorted enable row level security;
+create or replace function hp_sort(p_session text, p_player uuid, p_s int[]) returns text
+language plpgsql security definer set search_path = public as $$
+declare h text;
+begin
+  perform pg_advisory_xact_lock(hashtext('sort:' || p_session));
+  select house into h from hp_sorted where session = p_session and player_id = p_player;
+  if found then return h; end if;
+  with c as (select u.k, (select count(*) from hp_sorted x where x.session = p_session and x.house = u.k) n, coalesce(p_s[u.i], 0) s
+             from unnest(array['g','s','h','r']) with ordinality u(k, i))
+  select k into h from c where n <= (select min(n) from c) + 1 order by s desc, n, random() limit 1;
+  insert into hp_sorted(session, player_id, house) values (p_session, p_player, h);
+  return h;
+end $$;
+grant execute on function hp_sort(text, uuid, int[]) to anon;

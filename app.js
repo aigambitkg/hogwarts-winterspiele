@@ -142,23 +142,53 @@ function setSession(code) { session = code; const u = new URL(location.href); u.
 function joinUrl() { const u = new URL(location.href); u.searchParams.set('s', session); return u.toString(); }
 function newCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let c = ''; for (let i = 0; i < 4; i++) c += a[Math.random() * a.length | 0]; return c; }
 
+const HAT_Q = [
+  ['Über Nacht fällt ein Meter Schnee. Was tust du zuerst?', 'Als Erster den steilsten Hang hinunterrodeln', 'Eine Schneeballschlacht organisieren – und mein Team gewinnt', 'Den Weg freischaufeln, damit alle zum Frühstück kommen', 'Herausfinden, warum jede Schneeflocke anders aussieht'],
+  ['Aus dem verbotenen Korridor kommt ein seltsames Geräusch.', 'Zauberstab raus und nachsehen', 'Abwarten, wer zuerst geht – und daraus meinen Vorteil ziehen', 'Die anderen holen, allein geht hier niemand rein', 'Erst lauschen und überlegen, was es sein könnte'],
+  ['Welches Geschenk würdest du am liebsten auspacken?', 'Einen Besen, der schneller ist als erlaubt', 'Einen Schlüssel für Türen, die anderen verschlossen bleiben', 'Einen selbstgestrickten Pullover von jemandem, der mich mag', 'Ein Buch, das vor mir noch niemand gelesen hat'],
+  ['Dein Haus liegt beim Pokal knapp hinten. Du …', '… gehst im letzten Spiel volles Risiko', '… findest die Lücke in den Regeln', '… feuerst alle an und übst mit den Schwächsten', '… rechnest aus, wo die meisten Punkte zu holen sind'],
+  ['Was sollen andere über dich sagen?', '„Traut sich, was sich sonst keiner traut.“', '„Wird es noch weit bringen.“', '„Auf den kann man sich immer verlassen.“', '„Weiß auf alles eine Antwort.“'],
+  ['Auf dem Tisch steht ein unbeschrifteter Zaubertrank.', 'Ich probiere einen Schluck', 'Ich lasse erst jemand anderen probieren', 'Ich schreibe „Vorsicht“ darauf, damit niemandem etwas passiert', 'Ich untersuche Farbe, Geruch und Dampf'],
+  ['Mitternacht auf der Weihnachtsfeier. Wo findet man dich?', 'Mitten auf der Tanzfläche', 'Im Gespräch mit den wichtigsten Leuten im Raum', 'Am Buffet – ich sorge dafür, dass alle versorgt sind', 'In der Ecke, in einer hitzigen Diskussion über ein Rätsel']
+];
+const HAT_SVG = '<svg class="hatpic" viewBox="0 0 120 110" aria-hidden="true"><path d="M8 92c18-9 86-9 104 0-10 12-94 12-104 0z" fill="#3b2a1a"/><path d="M24 90c6-22 14-44 26-62 5-8 9-14 20-20-3 9-2 15 2 22 10 18 18 38 24 60-22 8-50 8-72 0z" fill="#5a3f26"/><path d="M27 82c22 7 46 7 68 0l2 8c-22 8-50 8-72 0z" fill="#2a1c10"/><path d="M52 34c6 3 14 3 20-1M46 52c9 4 20 4 30 0" stroke="#3b2a1a" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M96 16l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z" fill="#ffd76a"/><circle cx="22" cy="30" r="2.5" fill="#ffd76a"/></svg>';
+const hatKey = () => 'hp_hat_' + session;
+async function sortMe(sc) {
+  let h = null;
+  if (ON) { try { h = await api('rpc/hp_sort', { method: 'POST', body: JSON.stringify({ p_session: session, p_player: me.id, p_s: sc }) }); } catch (e) {} }
+  if (typeof h !== 'string' || h.length !== 1 || !'gshr'.includes(h)) { const mx = Math.max(...sc), top = [...'gshr'].filter((k, i) => sc[i] === mx); h = top[Math.random() * top.length | 0]; }
+  me.house = h; me.sc = sc; me.hs = session; LS.set('hp_me', me); return h;
+}
+function renderHat() {
+  const app = $('#app'), sc = [0, 0, 0, 0]; let qi = 0; scrollTo(0, 0);
+  app.innerHTML = `<div class="hero" style="background-image:url(${SRC('bg_hub.jpg')});min-height:26vh;padding-bottom:70px"><h1 style="font-size:30px">Der Sprechende Hut</h1></div><div class="card join hat"></div>`;
+  const card = app.querySelector('.hat');
+  const ask = () => { const q = HAT_Q[qi], ord = [0, 1, 2, 3].sort(() => Math.random() - .5);
+    card.innerHTML = `${HAT_SVG}<p class="l center" style="text-align:center">Frage ${qi + 1} von ${HAT_Q.length}</p><div class="hbar"><i style="width:${qi / HAT_Q.length * 100}%"></i></div><h2>${esc(q[0])}</h2><div class="ans">${ord.map(k => `<button data-k="${k}">${esc(q[k + 1])}</button>`).join('')}</div>`;
+    card.querySelectorAll('.ans button').forEach(b => b.onclick = ev => { sc[+b.dataset.k]++; sfx.tone(520 + qi * 40, .08, 'triangle', .08); FX.burst(ev.clientX, ev.clientY, { n: 14, color: '#ffd76a', speed: 160, grav: 200 }); qi++; qi < HAT_Q.length ? ask() : think(); }); };
+  const think = async () => { card.innerHTML = `${HAT_SVG.replace('hatpic', 'hatpic think')}<h2>Hmm … schwierig, sehr schwierig …</h2><p class="muted center">Der Hut überlegt.</p>`;
+    const [h] = await Promise.all([sortMe(sc), sleep(2600)]), H = HOUSES[h]; sfx.win(); FX.confetti([H.c2, '#ffd76a', '#ffffff']); FX.ring(innerWidth / 2, innerHeight * .45, H.c2, 320, .8);
+    card.innerHTML = `<div class="hres" style="--hc:${H.c}">${bdg(h)}<p class="muted" style="margin:10px 0 0">${esc(me.name)}, du gehörst nach</p><h2 class="hname">${H.n.toUpperCase()}!</h2></div><button class="btn" id="hatgo" style="width:100%;margin-top:18px">Zu den Winterspielen</button>`;
+    $('#hatgo').onclick = () => startHub(); };
+  ask();
+}
 function renderJoin() {
   clearInterval(hubTimer);
-  let house = me ? me.house : 'gshr'[Math.random() * 4 | 0];
-  const app = $('#app');
+  const app = $('#app'), has = me && me.sc;
   app.innerHTML = `<div class="hero" style="background-image:url(${SRC('bg_hub.jpg')});min-height:42vh;padding-bottom:84px"><h1>Hogwarts<br><em>Winterspiele</em></h1><p>Sechs Prüfungen. Vier Häuser. Ein Pokal.</p></div>
     <div class="card join">
     <p class="l" style="margin-top:0">Dein Name</p><input id="nm" maxlength="18" placeholder="z. B. Luna" value="${me ? esc(me.name) : ''}">
-    <p class="l">Dein Haus</p><div class="pick">${Object.entries(HOUSES).map(([k, h]) => `<button data-h="${k}" style="--hc:${h.c}">${bdg(k)} ${h.n}</button>`).join('')}</div>
+    <p class="l">Dein Haus</p>${has ? `<div class="pick one"><button class="on" style="--hc:${HOUSES[me.house].c}" disabled>${bdg(me.house)} ${HOUSES[me.house].n}</button></div><p class="muted" style="margin:8px 0 0;font-size:13px">Vom Sprechenden Hut zugeteilt.</p>` : `<p class="muted" style="margin:0;font-size:14px">Das entscheidet gleich der Sprechende Hut – mit sieben Fragen.</p>`}
     <p class="l">Session-Code</p><input id="cd" maxlength="8" placeholder="leer lassen = neue Session" value="${esc(session)}" style="text-transform:uppercase;letter-spacing:.2em">
-    <button class="btn" id="go" style="width:100%;margin-top:20px">Eintreten</button>
+    <button class="btn" id="go" style="width:100%;margin-top:20px">${has ? 'Eintreten' : 'Zum Sprechenden Hut'}</button>
     ${ON ? '' : '<p class="muted center" style="margin:14px 0 0">Demo-Modus: Ergebnisse bleiben nur auf diesem Gerät.</p>'}</div>`;
-  const mark = () => app.querySelectorAll('.pick button').forEach(b => b.classList.toggle('on', b.dataset.h === house));
-  app.querySelectorAll('.pick button').forEach(b => b.onclick = ev => { house = b.dataset.h; mark(); sfx.unlock(); sfx.tone(660, .08, 'triangle', .08); FX.burst(ev.clientX, ev.clientY, { n: 18, color: HOUSES[house].c2, speed: 180, grav: 200 }); }); mark();
-  $('#go').onclick = () => {
+  $('#go').onclick = async () => {
     const name = $('#nm').value.trim().slice(0, 18); if (!name) { $('#nm').focus(); return; }
     const code = $('#cd').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || newCode();
-    me = { id: (me && me.id) || uuid(), name, house }; LS.set('hp_me', me); setSession(code); sfx.unlock(); sfx.win(); FX.confetti([HOUSES[house].c2, '#ffd76a', '#ffffff']); startHub();
+    me = { ...(me || {}), id: (me && me.id) || uuid(), name, house: (me && me.house) || 'g' }; LS.set('hp_me', me); setSession(code); sfx.unlock();
+    if (!me.sc) return renderHat();
+    if (me.hs !== session) { $('#go').disabled = true; await sortMe(me.sc); }   // andere Session: dort neu (und ausgeglichen) einsortieren
+    sfx.win(); FX.confetti([HOUSES[me.house].c2, '#ffd76a', '#ffffff']); startHub();
   };
 }
 
@@ -626,4 +656,4 @@ let wakeLock = null; const stayAwake = async () => { try { if (navigator.wakeLoc
 document.addEventListener('pointerdown', stayAwake); document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
 
 /* ---------- Start ---------- */
-(async function boot() { $('#app').innerHTML = '<p class="center muted" style="margin-top:40vh">Lade Winterzauber …</p>'; if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true })); await Promise.all([DB.sync(), loadAssets()]); if (typeof init3D === 'function') init3D(); if (me && session) startHub(); else renderJoin(); setInterval(() => DB.sync(), 120000); })();
+(async function boot() { $('#app').innerHTML = '<p class="center muted" style="margin-top:40vh">Lade Winterzauber …</p>'; if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true })); await Promise.all([DB.sync(), loadAssets()]); if (typeof init3D === 'function') init3D(); if (me && session && me.sc && me.hs === session) startHub(); else renderJoin(); setInterval(() => DB.sync(), 120000); })();
