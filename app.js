@@ -179,7 +179,8 @@ function renderJoin() {
     <p class="l">Dein Haus</p>${has ? `<div class="pick one"><button class="on" style="--hc:${HOUSES[me.house].c}" disabled>${bdg(me.house)} ${HOUSES[me.house].n}</button></div><p class="muted" style="margin:8px 0 0;font-size:13px">Vom Sprechenden Hut zugeteilt – das bleibt so.</p>` : `<div class="hatrow">${hatImg(1, 'small')}<p class="muted" style="margin:0;font-size:14px">Das entscheidet gleich der Sprechende Hut – mit sieben Fragen.</p></div>`}
     <p class="l">Session-Code</p><input id="cd" maxlength="8" placeholder="leer lassen = neue Session" value="${esc(session)}" style="text-transform:uppercase;letter-spacing:.2em">
     <button class="btn" id="go" style="width:100%;margin-top:20px">${has ? 'Eintreten' : 'Zum Sprechenden Hut'}</button>
-    ${ON ? '' : '<p class="muted center" style="margin:14px 0 0">Demo-Modus: Ergebnisse bleiben nur auf diesem Gerät.</p>'}</div>`;
+    ${ON ? '' : '<p class="muted center" style="margin:14px 0 0">Demo-Modus: Ergebnisse bleiben nur auf diesem Gerät.</p>'}
+    <p class="note"><b>Nur zum Spaß.</b> Das ist ein privates Fan-Spiel für unsere Feier, kein offizielles Produkt, und es gibt nichts zu gewinnen außer Ruhm für dein Haus. <b>Was gespeichert wird:</b> dein Spielname, dein Haus und deine Punkte – alle Mitspieler können sie sehen, nimm also gern einen Spitznamen. Die Kamera dient nur bei der Schnatz-Jagd als Hintergrund, das Bild bleibt auf deinem Handy und wird nicht aufgezeichnet. Die Seite läuft über GitHub und Supabase; wie bei jeder Webseite sehen diese Dienste deine IP-Adresse. Keine Werbung, kein Tracking, keine Anmeldung.</p></div>`;
   $('#go').onclick = async () => {
     const name = $('#nm').value.trim().slice(0, 18); if (!name) { $('#nm').focus(); return; }
     const code = $('#cd').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || newCode();
