@@ -184,7 +184,7 @@ language sql stable security definer set search_path = public as $$
     from hp_matches x where x.session = p_session and x.starts_at is null and x.created_at > now() - interval '60 minutes'
       and exists (select 1 from hp_match_players p where p.match_id = x.id and p.player_id <> p_player and p.seen_at > now() - interval '15 seconds'))))::json $$;
 
--- Sprechender Hut: Hauszuteilung je Session, ausgeglichen (kein Haus mehr als 2 vor dem kleinsten)
+-- Sprechender Hut (alt, wird nicht mehr genutzt): seit 08.12. vergibt der Hut das Haus auf dem Geraet, ohne Ausgleich und dauerhaft
 create table if not exists hp_sorted (session text not null, player_id uuid not null, house text not null check (house in ('g','s','h','r')), created_at timestamptz not null default now(), primary key (session, player_id));
 alter table hp_sorted enable row level security;
 create or replace function hp_sort(p_session text, p_player uuid, p_s int[]) returns text
