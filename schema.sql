@@ -201,3 +201,52 @@ begin
   return h;
 end $$;
 grant execute on function hp_sort(text, uuid, int[]) to anon;
+
+-- Zauberduell (12.12.): der Server entscheidet jede Runde (hp_duel_claims, hp_duel_cast, hp_duel_state, hp_duel_resolve);
+-- direkte Eintraege in hp_duel_hits sind nur noch fuer den Schnatz-Fang einer Schnatz-Lobby erlaubt. Definitionen: Supabase-Migration hp_duel_server_authoritative.
+create table if not exists hp_duel_claims (
+  match_id bigint not null, round int not null, player_id uuid not null,
+  dmg int not null check (dmg between 0 and 25), t_ms bigint not null,
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (match_id, round, player_id));
+alter table hp_duel_claims enable row level security;
+create or replace function hp_duel_resolve(p_match bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare r int; c hp_duel_claims;
+begin
+  perform pg_advisory_xact_lock(hashtext('duel:' || p_match));
+  select count(*) into r from hp_duel_hits where match_id = p_match;
+  if (select min(created_at) from hp_duel_claims where match_id = p_match and round = r) < clock_timestamp() - interval '600 milliseconds' then
+    select * into c from hp_duel_claims where match_id = p_match and round = r
+      order by (dmg = 0), least(greatest(t_ms, (extract(epoch from created_at) * 1000)::bigint - 1500), (extract(epoch from created_at) * 1000)::bigint), created_at limit 1;
+    insert into hp_duel_hits(match_id, round, player_id, dmg) values (p_match, r, c.player_id, c.dmg) on conflict do nothing;
+  end if;
+end $$;
+create or replace function hp_duel_state(p_match bigint) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform hp_duel_resolve(p_match);
+  return json_build_object(
+    'pending', exists (select 1 from hp_duel_claims c where c.match_id = p_match and c.round = (select count(*) from hp_duel_hits h where h.match_id = p_match)),
+    'hits', (select coalesce(json_agg(json_build_object('round', round, 'p', player_id, 'dmg', dmg, 'at', (extract(epoch from created_at) * 1000)::bigint) order by round), '[]'::json) from hp_duel_hits where match_id = p_match));
+end $$;
+create or replace function hp_duel_cast(p_match bigint, p_round int, p_player uuid, p_dmg int, p_t bigint) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('duel:' || p_match));
+  perform hp_duel_resolve(p_match);
+  if p_dmg between 0 and 25
+     and exists (select 1 from hp_matches m join hp_match_players p on p.match_id = m.id where m.id = p_match and m.game = 'duell' and m.starts_at is not null and p.player_id = p_player)
+     and p_round = (select count(*) from hp_duel_hits where match_id = p_match)
+     and not exists (select 1 from hp_duel_hits where match_id = p_match group by player_id having sum(dmg) >= 100) then
+    insert into hp_duel_claims(match_id, round, player_id, dmg, t_ms) values (p_match, p_round, p_player, p_dmg, p_t) on conflict do nothing;
+  end if;
+  return hp_duel_state(p_match);
+end $$;
+grant execute on function hp_duel_state(bigint) to anon;
+grant execute on function hp_duel_cast(bigint, int, uuid, int, bigint) to anon;
+revoke execute on function hp_duel_resolve(bigint) from anon, public;
+drop policy if exists hp_duel_hits_add on hp_duel_hits;
+create policy hp_duel_hits_add on hp_duel_hits for insert to anon with check (
+  round = 0 and dmg = 0
+  and exists (select 1 from hp_match_players p join hp_matches m on m.id = p.match_id where p.match_id = hp_duel_hits.match_id and p.player_id = hp_duel_hits.player_id and m.game = 'schnatz'));

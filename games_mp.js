@@ -35,34 +35,40 @@ G.duell = async S => {
     while (S.alive && !skip) { try { const m = await call(); if (m && m.players) paintD(m); if (m && m.players && m.players.length >= 2 && m.starts_at) { match = m; p.querySelector('button').hidden = true; p.querySelector('.wt').hidden = true; sfx.ok(); await sleep(1500); break; } match = m; } catch (e) {} await sleep(1000 + Math.random() * 400); }
     if (!S.alive || skip) { if (match) api('rpc/hp_leave_match', { method: 'POST', body: JSON.stringify({ p_match: match.id, p_player: me.id }) }).catch(() => {}); match = null; }
     p.remove(); if (!S.alive) return;
-    if (match) { bot = false; const o = match.players.find(x => x.id !== me.id); opp = { n: o.n, h: o.h }; seed = match.seed; t0 = new Date(match.starts_at).getTime(); }
+    if (match) { bot = false; const o = match.players.find(x => x.id !== me.id); opp = { n: o.n, h: o.h }; seed = match.seed; t0 = new Date(match.starts_at).getTime(); try { await DB.sync(); } catch (e) {} }
   }
   const rng = rngFrom(seed), tubeM = g3 ? new THREE.MeshStandardMaterial({ color: 0xfff1c9, emissive: 0xffb84a, emissiveIntensity: 1.3, roughness: .3 }) : null;
   let hp = [100, 100], shown = [100, 100], round = 0, cur = null, tpl = null, rune = null, roundAt = t0, resolved = true, stroke = null, botT = 0, dealt = 0, pollT = 0, busy = false, last = 0, msg = '', over = false;
   const geo = () => ({ cx: S.W / 2, cy: S.H * .5, sz: Math.min(S.W, S.H * .62) * .62 });
-  const start = at => { cur = DUEL[rng() * DUEL.length | 0]; const G = geo(); tpl = eqPts(cur.p.map(p => [G.cx + (p[0] - .5) * G.sz, G.cy + (p[1] - .5) * G.sz]), 72); roundAt = at; resolved = false; msg = '';
+  const start = at => { cur = DUEL[rng() * DUEL.length | 0]; const G = geo(); tpl = eqPts(cur.p.map(p => [G.cx + (p[0] - .5) * G.sz, G.cy + (p[1] - .5) * G.sz]), 72); roundAt = at; resolved = false; msg = ''; sent = false;
     if (g3) { if (rune) drop(g3.scene, rune); rune = runeTube(cur.p, G.sz, tubeM); rune.visible = false; g3.scene.add(rune); }
     botT = at + (2200 + cur.d * 150 + Math.random() * 2600); };
   const resolve = (who, dmg, at) => { if (resolved || over) return; resolved = true; const tgt = 1 - who; hp[tgt] = Math.max(0, hp[tgt] - dmg); if (who === 0) dealt += dmg;
     const fy = who === 0 ? S.H * .12 : S.H * .9, sy = who === 0 ? S.H * .5 : S.H * .5, col = who === 0 ? HOUSES[me.house].c2 : HOUSES[opp.h].c2;
     if (dmg > 0) { for (let i = 0; i < 14; i++) setTimeout(() => FX.burst(S.W / 2, sy + (fy - sy) * (i / 13), { n: 10, color: col, speed: 120, life: .5, size: 11 }), i * 22); setTimeout(() => { FX.ring(S.W / 2, fy, col, 240, .6); FX.burst(S.W / 2, fy, { n: 90, color: col, speed: 520, grav: 300, size: 11 }); if (who === 1) { S.flash('#b3262b'); sfx.bad(); sfx.buzz(120); } else sfx.ok(); }, 320); }
-    S.toast(dmg ? (who === 0 ? 'Treffer! −' + dmg : opp.n + ' trifft! −' + dmg) : 'Übersprungen', who === 0 ? '#ffe08a' : '#ff8a8a'); round++;
+    S.toast(dmg ? (who === 0 ? 'Treffer! −' + dmg : opp.n + (sent ? ' war schneller! −' : ' trifft! −') + dmg) : 'Übersprungen', who === 0 ? '#ffe08a' : '#ff8a8a'); round++;
     if (hp[0] <= 0 || hp[1] <= 0) { over = true; setTimeout(() => finish(S, dealt + (hp[1] <= 0 ? 100 + hp[0] : 0), hp[1] <= 0 ? 'Sieg im Duell!' : 'Besiegt', 'Gegner: ' + opp.n), 1100); } else start(at + 2600); };
-  const claim = async dmg => { if (bot) return resolve(0, dmg, now()); busy = true;
-    try { const r = await api('hp_duel_hits', { method: 'POST', body: JSON.stringify({ match_id: match.id, round, player_id: me.id, dmg }) }); resolve(dmg || r[0].player_id === me.id ? 0 : 0, dmg, new Date(r[0].created_at).getTime()); } catch (e) { if (e.status !== 409) msg = 'Verbindung prüfen'; } busy = false; };
+  // Online entscheidet allein der Server: beide Handys melden ihren Zauber samt Zeitpunkt, 0,6 s nach dem ersten Eingang steht fest, wer schneller war.
+  // Beide Handys bauen ihren Stand ausschliesslich aus derselben Trefferliste auf.
+  let sent = false, polling = false;
+  const apply = st => { if (!st || !st.hits || over) return; for (const h of st.hits) if (h.round === round && !over) { resolved = false; resolve(h.p === me.id ? 0 : 1, h.dmg, h.at); }
+    if (!over) { let a = 100, b = 100; for (const h of st.hits) if (h.round < round) h.p === me.id ? b -= h.dmg : a -= h.dmg; hp[0] = Math.max(0, a); hp[1] = Math.max(0, b); } };
+  const claim = async (dmg, t) => { if (bot) return resolve(0, dmg, now()); sent = true; busy = true;
+    try { apply(await api('rpc/hp_duel_cast', { method: 'POST', body: JSON.stringify({ p_match: match.id, p_round: round, p_player: me.id, p_dmg: dmg, p_t: Math.round(t || now()) }) })); } catch (e) { sent = false; msg = 'Verbindung prüfen'; } busy = false; };
   S.cv.addEventListener('pointerdown', ev => { const p = ptr(S, ev); stroke = [[p.x, p.y]]; });
   S.cv.addEventListener('pointermove', ev => { if (stroke) { const p = ptr(S, ev); stroke.push([p.x, p.y]); } });
   S.cv.addEventListener('pointerup', () => {
-    const s = stroke; stroke = null; if (!s || s.length < 5 || resolved || busy || over || now() < roundAt) return;
+    const s = stroke; stroke = null; const tc = now(); if (!s || s.length < 5 || resolved || busy || sent || over || tc < roundAt) return;
     const dv = traceDev(s, tpl, geo().sz), k = dv <= .035 ? 1 : dv <= .055 ? .6 : dv <= .08 ? .3 : 0;
-    if (!k) { msg = 'Zu ungenau – noch einmal!'; sfx.bad(); FX.shake(4); return; } msg = k === 1 ? 'Volltreffer' : k > .5 ? 'Leicht daneben' : 'Gestreift'; claim(Math.max(1, Math.round(cur.d * k)));
+    if (!k) { msg = 'Zu ungenau – noch einmal!'; sfx.bad(); FX.shake(4); return; } msg = (k === 1 ? 'Volltreffer' : k > .5 ? 'Leicht daneben' : 'Gestreift') + (bot ? '' : ' – dein Zauber fliegt …'); claim(Math.max(1, Math.round(cur.d * k)), tc);
   });
+  if (window.HP_TEST) window.HP_TEST.duel = () => ({ tpl, hp, round, sent, resolved });
   start(t0);
   S.loop(dt => {
     const { c, W, H } = S, tn = now(), G = geo(), vis = tn >= roundAt && !resolved; c.clearRect(0, 0, W, H);
     if (bot && !resolved && !over && tn > botT) resolve(1, Math.round(cur.d * [1, .6, .6, .3][Math.random() * 4 | 0]), tn);
-    if (!bot && !over) { pollT += dt; if (pollT > .6) { pollT = 0; api('hp_duel_hits?match_id=eq.' + match.id + '&round=gte.' + round + '&select=round,player_id,dmg,created_at&order=round').then(r => { for (const h of r) if (h.round === round && !resolved) resolve(h.player_id === me.id ? 0 : 1, h.dmg, new Date(h.created_at).getTime()); }).catch(() => {}); }
-      if (!resolved && !busy && tn - roundAt > 25000) claim(0); }
+    if (!bot && !over) { pollT += dt; if (pollT > (sent ? .3 : .6) && !polling && !busy) { pollT = 0; polling = true; api('rpc/hp_duel_state', { method: 'POST', body: JSON.stringify({ p_match: match.id }) }).then(apply).catch(() => {}).then(() => { polling = false; }); }
+      if (!resolved && !busy && !sent && tn - roundAt > 25000) claim(0, tn); }
     if (rune) { rune.visible = vis; rune.rotation.y = Math.sin(S.t * 1.2) * .12; }
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const i of [1, 0]) { shown[i] += (hp[i] - shown[i]) * Math.min(1, dt * 6); const y = i ? H * .115 : H * .93, w = W * .78, x = (W - w) / 2, hc = HOUSES[i ? opp.h : me.house];
