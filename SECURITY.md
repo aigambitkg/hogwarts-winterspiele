@@ -9,8 +9,8 @@ keine Werbung, kein Tracking und keine Schrift- oder Bibliotheksabrufe bei Dritt
 
 ## Wer das Spiel ändern kann
 Nur Konten mit Schreibrecht auf dieses Repository. Fremde können das öffentliche Repository lesen und kopieren,
-aber nichts daran ändern. Die Zweige `gh-pages` (die Live-Seite) und `main` sind gegen Löschen und gegen
-Überschreiben der Historie gesperrt.
+aber nichts daran ändern. Empfohlen ist zusätzlich, die Zweige `gh-pages` (die Live-Seite) und `main` in den
+Repository-Einstellungen gegen Löschen und gegen Überschreiben der Historie zu sperren.
 
 ## Daten
 Gespeichert werden Spielname, Haus, Punkte und Lobby-Teilnahme. Kamera und Bewegungssensoren werden nur auf dem
